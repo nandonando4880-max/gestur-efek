@@ -125,24 +125,71 @@ function siapkanOrang(data, mw, mh) {
   ox.globalCompositeOperation = "destination-in"; ox.drawImage(topeng, 0, 0, orang.width, orang.height);
 }
 
+let sambar = [], waktuSambar = 0;
+function guyur(jumlah, t) {
+  const w = layar.width, h = layar.height;
+  while (hujan.length < jumlah) hujan.push({x: acak(0, w*1.8), y: acak(-h, h), v: acak(35, 70)});
+  const miring = .45 + Math.sin(t * 2) * .15;
+  for (const [tebal, warna, sisa] of [[1.5, "#8fa3c4", 0], [3.5, "rgba(215,230,255,.75)", 1]]) {
+    x.strokeStyle = warna; x.lineWidth = tebal; x.beginPath();
+    for (let i = sisa; i < jumlah; i += sisa ? 4 : 1) {
+      const d = hujan[i];
+      x.moveTo(d.x, d.y); x.lineTo(d.x - d.v*miring*1.4, d.y + d.v*1.4);
+      d.x -= d.v*miring; d.y += d.v;
+      if (d.y > h) { d.x = acak(0, w*1.8); d.y = acak(-200, 0); }
+    }
+    x.stroke();
+  }
+}
+function badai(mask, tangan, maks, t) {
+  const w = layar.width, h = layar.height, kali = maks ? 1.6 : 1;
+  // sambaran baru paling cepat tiap 0,4 detik supaya kedipnya tidak berlebihan
+  if (t - waktuSambar > (maks ? .4 : .6)) {
+    waktuSambar = t;
+    sambar = [];
+    for (let i = 0; i < (maks ? 4 : 3); i++) {
+      const a = {x: acak(0, w), y: 0}, b = {x: a.x + acak(-w*.3, w*.3), y: acak(h*.6, h)};
+      sambar.push([a, b]);
+      for (let k = 0; k < 2; k++) {
+        const f = acak(.2, .7), c = {x: a.x + (b.x-a.x)*f, y: b.y*f};
+        sambar.push([c, {x: c.x + acak(-w*.35, w*.35), y: c.y + acak(40, h*.25)}]);
+      }
+    }
+    if (suaraNyala && ac) { derau(1.4, 180, 1); derau(.25, 5000, .5); }
+  }
+  const umur = t - waktuSambar;
+  tutup("rgba(3,6,22,.72)");
+  // awan gelap bergulung
+  x.fillStyle = "rgba(30,36,55,.55)";
+  for (let i = 0; i < 9; i++) {
+    x.beginPath();
+    x.arc((i*w/7 + t*60) % (w*1.3) - w*.15, h*.02 + Math.sin(i*2 + t)*18, w*.17, 0, 7);
+    x.fill();
+  }
+  guyur(Math.round(260 * kali), t);
+  if (umur < .28) {
+    x.globalAlpha = 1 - umur / .28; tutup("rgba(205,220,255,.6)"); x.globalAlpha = 1;
+    for (const [a, b] of sambar) kilat(a, b, "#7aa7ff", 40);
+  }
+  orangDiDepan(mask);
+  // petir kecil menyambar tangan + cipratan hujan
+  if (umur < .28) for (const p of tangan) kilat({x: p[9].x + acak(-80, 80), y: 0}, p[9], "#b48cff", 30);
+  x.strokeStyle = "rgba(220,235,255,.8)"; x.lineWidth = 2;
+  for (let i = 0; i < 45 * kali; i++) {
+    const cxp = acak(0, w), cyp = acak(h*.9, h);
+    x.beginPath(); x.arc(cxp, cyp, acak(3, 12), Math.PI, Math.PI*2); x.stroke();
+  }
+  // layar terguncang
+  if (umur < .4) {
+    const g = (1 - umur / .4) * 22 * kali;
+    x.drawImage(layar, acak(-g, g), acak(-g, g));
+  }
+}
+
 function efek(nama, mask, tangan, maks, t) {
   const w = layar.width, h = layar.height, kali = maks ? 2 : 1;
   if (nama === "badai") {
-    tutup("rgba(5,10,25,.6)");
-    while (hujan.length < 180 * kali) hujan.push({x: acak(0, w*1.2), y: acak(-h, h), v: acak(25, 45)});
-    x.strokeStyle = "#a9bbd8"; x.lineWidth = 1.5; x.beginPath();
-    for (const d of hujan) {
-      x.moveTo(d.x, d.y); x.lineTo(d.x - d.v*.15, d.y + d.v);
-      d.x -= d.v*.15; d.y += d.v;
-      if (d.y > h) { d.x = acak(0, w*1.2); d.y = acak(-150, 0); }
-    }
-    x.stroke();
-    if (Math.random() < .1 * kali) {
-      const a = acak(0, w);
-      tutup("rgba(200,220,255,.35)");
-      kilat({x: a, y: 0}, {x: a + acak(-150, 150), y: h*.85}, "#8ab4ff", 35);
-    }
-    orangDiDepan(mask);
+    badai(mask, tangan, maks, t);
   } else if (nama === "cinta") {
     tutup("rgba(255,120,190,.45)");
     x.fillStyle = "rgba(255,255,255,.18)";
@@ -243,7 +290,7 @@ function bunyi(nama) {
   if (!nama || nama === "blur" || !suaraNyala) return;
   let i = 0;
   const main = () => {
-    if (nama === "badai") { derau(.5, 2500, .12); if (i % 8 === 0) derau(1.6, 250, .9); }
+    if (nama === "badai") { derau(.5, 4000, .4); derau(.5, 500, .5); }
     else if (nama === "disko") { if (i % 2 === 0) nada(65, .2, "sine", .8); nada([220,277,330,440][i%4], .1, "square", .08); }
     else if (nama === "cinta") nada([523,659,784,1047][i%4], .3, "sine", .25);
     else if (nama === "petir") derau(.15, acak(1500, 6000), .35);
