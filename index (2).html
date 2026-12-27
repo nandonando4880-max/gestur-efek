@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gestur Efek</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d0b14;color:#fff;font:16px system-ui,sans-serif;overflow:hidden}
+canvas#layar{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#awal{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px;max-width:420px;margin:auto;overflow:auto}
+h1{margin:0;font-size:32px}
+ul{margin:0;padding:0;list-style:none;line-height:2}
+button{font:600 16px system-ui,sans-serif;border:0;border-radius:999px;padding:14px 20px;background:#ffd23f;color:#17131f}
+#tombol{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:10px}
+#tombol button{background:#0009;color:#fff;padding:12px 16px}
+#status{color:#ffd23f;min-height:1.4em}
+[hidden]{display:none!important}
+</style></head><body>
+<canvas id="layar"></canvas>
+<div id="awal">
+  <h1>Gestur Efek</h1>
+  <ul>
+    <li>✌️ Peace: layar blur</li>
+    <li>👎 Jempol ke bawah: badai petir</li>
+    <li>🫰 Love jari / 🫶 dua tangan: hujan cinta</li>
+    <li>🤘 Metal: disko laser</li>
+    <li>☝️ Telunjuk ke atas: petir jari</li>
+    <li>🖐️🖐️ Dua telapak: aura api</li>
+  </ul>
+  <button id="mulai">Nyalakan kamera</button>
+  <div id="status" role="status"></div>
+</div>
+<div id="tombol" hidden>
+  <button id="balik">Ganti kamera</button>
+  <button id="suara">Suara: on</button>
+  <button id="garis">Rangka: on</button>
+</div>
+<script type="module">
+const LIB = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/";
+const $ = id => document.getElementById(id);
+const buat = () => document.createElement("canvas");
+const layar = $("layar"), x = layar.getContext("2d");
+const cam = buat(), cx = cam.getContext("2d");
+const orang = buat(), ox = orang.getContext("2d");
+const topeng = buat(), tx = topeng.getContext("2d");
+const video = document.createElement("video");
+video.playsInline = true; video.muted = true;
+
+const JUDUL = {badai:"BADAI PETIR", cinta:"HUJAN CINTA", disko:"DISKO LASER", petir:"PETIR JARI", api:"AURA API", blur:"BLUR ON"};
+const SAMBUNG = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const acak = (a, b) => a + Math.random() * (b - a);
+const jarak = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// ---------- gestur ----------
+function jari(p) {
+  return [jarak(p[4], p[17]) > jarak(p[3], p[17]) * 1.1,
+    ...[8,12,16,20].map(t => jarak(p[t], p[0]) > jarak(p[t-2], p[0]) * 1.1)];
+}
+function gesturTangan(p) {
+  const s = jarak(p[0], p[9]) || 1, [j, te, tn, m, k] = jari(p);
+  if (j && !(te||tn||m||k) && p[4].y - p[2].y > s * .5) return "badai";
+  if (!(tn||m||k) && jarak(p[4], p[8]) < s * .35 && jarak(p[8], p[0]) > s * 1.2) return "cinta";
+  if (te && tn && !m && !k) return "blur";
+  if (te && k && !tn && !m) return "disko";
+  if (te && !(tn||m||k) && p[5].y - p[8].y > s * .6) return "petir";
+  if (j && te && tn && m && k) return "terbuka";
+  return null;
+}
+function gabungan(t) {
+  if (t.length === 2) {
+    const [a, b] = t, s = (jarak(a[0], a[9]) + jarak(b[0], b[9])) / 2 || 1;
+    if (jarak(a[8], b[8]) < s * .5 && jarak(a[4], b[4]) < s * .5 && jarak(a[0], b[0]) > s * .8)
+      return ["cinta", true];
+  }
+  const g = t.map(gesturTangan), jml = n => g.filter(v => v === n).length;
+  if (jml("terbuka") === 2) return ["api", true];
+  for (const n of ["blur","badai","cinta","disko","petir"]) if (jml(n)) return [n, n !== "blur" && jml(n) === 2];
+  return [null, false];
+}
+
+// ---------- efek ----------
+let hujan = [], partikel = [];
+function garis(titik, warna, tebal) {
+  x.beginPath();
+  titik.forEach((q, i) => i ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y));
+  x.lineCap = "round"; x.strokeStyle = warna;
+  x.globalAlpha = .25; x.lineWidth = tebal * 5; x.stroke();
+  x.globalAlpha = 1; x.lineWidth = tebal; x.stroke();
+}
+function kilat(a, b, warna, goyang) {
+  const t = [a];
+  for (let i = 1; i < 10; i++)
+    t.push({x: a.x + (b.x-a.x)*i/10 + acak(-goyang, goyang), y: a.y + (b.y-a.y)*i/10 + acak(-goyang, goyang)});
+  t.push(b);
+  garis(t, warna, 7); garis(t, "#fff", 2);
+}
+function hati(q, r) {
+  x.beginPath(); x.moveTo(q.x, q.y + r);
+  x.bezierCurveTo(q.x - r*1.6, q.y - r*.1, q.x - r*.8, q.y - r*1.3, q.x, q.y - r*.4);
+  x.bezierCurveTo(q.x + r*.8, q.y - r*1.3, q.x + r*1.6, q.y - r*.1, q.x, q.y + r);
+  x.fill();
+}
+function tutup(warna) { x.fillStyle = warna; x.fillRect(0, 0, layar.width, layar.height); }
+function gerak(gravitasi, bentukHati) {
+  partikel = partikel.slice(-500);
+  for (const q of partikel) {
+    x.fillStyle = q.warna; x.globalAlpha = Math.max(0, Math.min(1, q.umur * 1.5));
+    if (bentukHati) hati(q, q.r); else { x.beginPath(); x.arc(q.x, q.y, q.r * q.umur, 0, 7); x.fill(); }
+    q.x += q.vx; q.y += q.vy; q.vy += gravitasi; q.umur -= .03;
+  }
+  x.globalAlpha = 1;
+  partikel = partikel.filter(q => q.umur > 0);
+}
+function orangDiDepan(mask) {
+  if (mask) x.drawImage(orang, 0, 0);
+}
+function siapkanOrang(data, mw, mh) {
+  topeng.width = mw; topeng.height = mh;
+  const img = tx.createImageData(mw, mh);
+  for (let i = 0; i < data.length; i++) img.data[i*4+3] = data[i] * 255;
+  tx.putImageData(img, 0, 0);
+  ox.globalCompositeOperation = "copy"; ox.drawImage(cam, 0, 0);
+  ox.globalCompositeOperation = "destination-in"; ox.drawImage(topeng, 0, 0, orang.width, orang.height);
+}
+
+function efek(nama, mask, tangan, maks, t) {
+  const w = layar.width, h = layar.height, kali = maks ? 2 : 1;
+  if (nama === "badai") {
+    tutup("rgba(5,10,25,.6)");
+    while (hujan.length < 180 * kali) hujan.push({x: acak(0, w*1.2), y: acak(-h, h), v: acak(25, 45)});
+    x.strokeStyle = "#a9bbd8"; x.lineWidth = 1.5; x.beginPath();
+    for (const d of hujan) {
+      x.moveTo(d.x, d.y); x.lineTo(d.x - d.v*.15, d.y + d.v);
+      d.x -= d.v*.15; d.y += d.v;
+      if (d.y > h) { d.x = acak(0, w*1.2); d.y = acak(-150, 0); }
+    }
+    x.stroke();
+    if (Math.random() < .1 * kali) {
+      const a = acak(0, w);
+      tutup("rgba(200,220,255,.35)");
+      kilat({x: a, y: 0}, {x: a + acak(-150, 150), y: h*.85}, "#8ab4ff", 35);
+    }
+    orangDiDepan(mask);
+  } else if (nama === "cinta") {
+    tutup("rgba(255,120,190,.45)");
+    x.fillStyle = "rgba(255,255,255,.18)";
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI/6 + t * .35;
+      x.beginPath(); x.moveTo(w/2, h/2);
+      x.arc(w/2, h/2, w + h, a, a + .2); x.fill();
+    }
+    orangDiDepan(mask);
+    for (const p of tangan) for (let i = 0; i < 2 * kali; i++)
+      partikel.push({x: (p[4].x+p[8].x)/2, y: (p[4].y+p[8].y)/2, vx: acak(-6, 6), vy: acak(-11, -2),
+        r: acak(7, 20), umur: 1, warna: ["#ff2d6f","#ff6fa8","#ffa6d1","#d946ef"][Math.random()*4|0]});
+    gerak(.25, true);
+  } else if (nama === "disko") {
+    tutup("rgba(10,0,30,.6)");
+    x.globalCompositeOperation = "lighter";
+    const sumber = [[0,0],[w,0],[w/2,0],[0,h],[w,h]].slice(0, maks ? 5 : 3);
+    sumber.forEach(([sx, sy], i) => {
+      for (let k = 0; k < 5; k++) {
+        const a = Math.atan2(h/2 - sy, w/2 - sx + 1) + Math.sin(t*1.7 + i*2 + k) * .9;
+        garis([{x: sx, y: sy}, {x: sx + Math.cos(a)*(w+h), y: sy + Math.sin(a)*(w+h)}],
+          `hsl(${t*180 + i*72},100%,60%)`, 3);
+      }
+    });
+    x.globalCompositeOperation = "source-over";
+    orangDiDepan(mask);
+    const by = h * .09, br = Math.min(w, h) * .08;
+    x.fillStyle = "#667"; x.beginPath(); x.arc(w/2, by, br, 0, 7); x.fill();
+    for (let i = 0; i < 45; i++) {
+      const a = acak(0, 7), r = br * .93 * Math.sqrt(Math.random());
+      x.fillStyle = `hsl(${acak(0,360)},100%,75%)`;
+      x.fillRect(w/2 + Math.cos(a)*r - 3, by + Math.sin(a)*r - 3, 6, 6);
+    }
+  } else if (nama === "petir") {
+    tutup("rgba(0,0,20,.4)");
+    for (const p of tangan) {
+      for (let i = 0; i < 2 * kali; i++)
+        kilat(p[8], {x: p[8].x + acak(-220, 220), y: acak(-40, p[8].y)}, "#4aa8ff", 18);
+      x.fillStyle = "#dff"; x.beginPath(); x.arc(p[8].x, p[8].y, 12, 0, 7); x.fill();
+    }
+    if (tangan.length === 2 && maks) kilat(tangan[0][8], tangan[1][8], "#8a7bff", 22);
+  } else if (nama === "api") {
+    tutup("rgba(20,0,0,.5)");
+    x.globalCompositeOperation = "lighter";
+    for (let i = 0, n = 0; i < 3000 && n < 30; i++) {
+      let px, py;
+      if (mask) {
+        const mx = Math.random()*mask.w | 0, my = 1 + Math.random()*(mask.h-2) | 0;
+        const j = my*mask.w + mx;
+        if (!(mask.data[j] > .5 && (mask.data[j-mask.w] < .5 || mask.data[j-1] < .5 || mask.data[j+1] < .5))) continue;
+        px = mx / mask.w * w; py = my / mask.h * h;
+      } else if (tangan.length) {
+        const q = tangan[n % tangan.length][9]; px = q.x; py = q.y;
+      } else break;
+      partikel.push({x: px, y: py, vx: acak(-1.5, 1.5), vy: acak(-8, -3), r: acak(8, 20), umur: .7,
+        warna: ["#c1200a","#ff5a00","#ffa000"][Math.random()*3|0]});
+      n++;
+    }
+    gerak(-.15, false);
+    x.globalCompositeOperation = "source-over";
+    orangDiDepan(mask);
+  }
+}
+
+// buram dengan mengecilkan lalu membesarkan gambar (jalan juga di iPhone)
+const kecil = [buat(), buat(), buat()];
+function buram() {
+  const ukuran = [4, 12, 28].map(n => [Math.ceil(layar.width / n), Math.ceil(layar.height / n)]);
+  let sumber = cam;
+  const salin = (i, asal) => {
+    const c = kecil[i], [w, h] = ukuran[i];
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    c.getContext("2d").drawImage(asal, 0, 0, w, h);
+    return c;
+  };
+  for (const i of [0, 1, 2]) sumber = salin(i, sumber);
+  for (const i of [1, 0]) sumber = salin(i, sumber);
+  x.drawImage(sumber, 0, 0, layar.width, layar.height);
+}
+
+// ---------- suara ----------
+let ac, keluar, bising, jeda, suaraNyala = true, bunyiKini = null;
+function nada(f, lama, jenis, vol) {
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = jenis; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + lama);
+  o.connect(g).connect(keluar); o.start(t); o.stop(t + lama);
+}
+function derau(lama, frek, vol) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime;
+  s.buffer = bising; f.type = "lowpass"; f.frequency.value = frek;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + lama);
+  s.connect(f).connect(g).connect(keluar); s.start(t); s.stop(t + lama);
+}
+function bunyi(nama) {
+  if (nama === bunyiKini) return;
+  bunyiKini = nama; clearInterval(jeda);
+  if (!nama || nama === "blur" || !suaraNyala) return;
+  let i = 0;
+  const main = () => {
+    if (nama === "badai") { derau(.5, 2500, .12); if (i % 8 === 0) derau(1.6, 250, .9); }
+    else if (nama === "disko") { if (i % 2 === 0) nada(65, .2, "sine", .8); nada([220,277,330,440][i%4], .1, "square", .08); }
+    else if (nama === "cinta") nada([523,659,784,1047][i%4], .3, "sine", .25);
+    else if (nama === "petir") derau(.15, acak(1500, 6000), .35);
+    else derau(.4, 600, .4);
+    i++;
+  };
+  main(); jeda = setInterval(main, 250);
+}
+
+// ---------- kamera & putaran ----------
+let pelacak, pemisah, arah = "user", rangkaNyala = true, aliran;
+let kandidat = null, sejak = 0, aktif = null, maks = false, terakhir = 0, waktuVideo = -1, tangan = [], jalan = false;
+
+async function bukaKamera() {
+  aliran?.getTracks().forEach(t => t.stop());
+  aliran = await navigator.mediaDevices.getUserMedia({audio: false,
+    video: {facingMode: arah, width: {ideal: 1280}, height: {ideal: 720}}});
+  video.srcObject = aliran;
+  await video.play();
+}
+function ukur() {
+  const skala = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+  const w = Math.round(video.videoWidth * skala), h = Math.round(video.videoHeight * skala);
+  if (cam.width !== w || cam.height !== h)
+    for (const c of [layar, cam, orang]) { c.width = w; c.height = h; }
+}
+function putar(ms) {
+  requestAnimationFrame(putar);
+  if (video.readyState < 2 || video.currentTime === waktuVideo) return;
+  waktuVideo = video.currentTime;
+  ukur();
+  cx.save();
+  if (arah === "user") { cx.translate(cam.width, 0); cx.scale(-1, 1); }
+  cx.drawImage(video, 0, 0, cam.width, cam.height);
+  cx.restore();
+
+  const hasil = pelacak.detectForVideo(cam, ms);
+  tangan = hasil.landmarks.map(s => s.map(q => ({x: q.x * cam.width, y: q.y * cam.height})));
+  const [nama, dobel] = gabungan(tangan), kini = ms / 1000;
+  if (nama !== kandidat) { kandidat = nama; sejak = kini; }
+  if (nama && kini - sejak >= .25) {
+    if (nama !== aktif) { hujan = []; partikel = []; }
+    aktif = nama; maks = dobel; terakhir = kini;
+  } else if (aktif && kini - terakhir > .6) { aktif = null; hujan = []; partikel = []; }
+
+  x.drawImage(cam, 0, 0);
+  if (aktif) {
+    let mask = null;
+    if (aktif === "blur") buram(); else {
+    pemisah?.segmentForVideo(cam, ms, r => {
+      const m = r.confidenceMasks[0];
+      mask = {data: m.getAsFloat32Array(), w: m.width, h: m.height};
+      siapkanOrang(mask.data, mask.w, mask.h);
+    });
+    efek(aktif, mask, tangan, maks, kini);
+    }
+    const judul = JUDUL[aktif] + (maks ? " MAX!" : "");
+    const tampak = Math.min(layar.width, layar.height * innerWidth / innerHeight);
+    x.font = "900 100px system-ui,sans-serif";
+    x.font = `900 ${Math.min(56, 90 * tampak / x.measureText(judul).width)}px system-ui,sans-serif`;
+    x.textAlign = "center"; x.lineWidth = 6; x.strokeStyle = "#000"; x.fillStyle = "#fff";
+    x.strokeText(judul, layar.width/2, layar.height * .22);
+    x.fillText(judul, layar.width/2, layar.height * .22);
+  }
+  bunyi(aktif);
+  if (rangkaNyala && aktif !== "blur") for (const p of tangan) {
+    x.strokeStyle = "#ffbeaa"; x.lineWidth = 2; x.beginPath();
+    for (const [a, b] of SAMBUNG) { x.moveTo(p[a].x, p[a].y); x.lineTo(p[b].x, p[b].y); }
+    x.stroke();
+    x.fillStyle = "#e0405a";
+    for (const q of p) { x.beginPath(); x.arc(q.x, q.y, 4, 0, 7); x.fill(); }
+  }
+}
+
+async function muatModel() {
+  const V = await import(LIB + "/vision_bundle.mjs");
+  const berkas = await V.FilesetResolver.forVisionTasks(LIB + "/wasm");
+  const coba = async (Kelas, path, opsi) => {
+    const pakai = delegate => Kelas.createFromOptions(berkas,
+      {baseOptions: {modelAssetPath: MODEL + path, delegate}, runningMode: "VIDEO", ...opsi});
+    try { return await pakai("GPU"); } catch { return await pakai("CPU"); }
+  };
+  pelacak = await coba(V.HandLandmarker, "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", {numHands: 2});
+  pemisah = await coba(V.ImageSegmenter, "image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
+    {outputConfidenceMasks: true});
+}
+
+$("mulai").onclick = async () => {
+  const status = $("status");
+  $("mulai").disabled = true;
+  try {
+    ac ??= new (window.AudioContext || window.webkitAudioContext)();
+    ac.resume();
+    if (!keluar) {
+      keluar = ac.createGain(); keluar.gain.value = .6; keluar.connect(ac.destination);
+      bising = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+      bising.getChannelData(0).forEach((_, i, d) => d[i] = acak(-1, 1));
+    }
+    if (!navigator.mediaDevices) throw new Error("Kamera butuh alamat https://");
+    status.textContent = "Meminta izin kamera...";
+    await bukaKamera();
+    status.textContent = "Memuat model, tunggu sebentar...";
+    if (!pelacak || !pemisah) await muatModel();
+    $("awal").hidden = true; $("tombol").hidden = false;
+    if (!jalan) { jalan = true; requestAnimationFrame(putar); }
+  } catch (e) {
+    status.textContent = e.name === "NotAllowedError"
+      ? "Izin kamera ditolak. Izinkan di pengaturan browser, lalu coba lagi."
+      : "Gagal: " + e.message;
+    $("mulai").disabled = false;
+  }
+};
+$("balik").onclick = async () => {
+  arah = arah === "user" ? "environment" : "user";
+  try { await bukaKamera(); } catch { arah = arah === "user" ? "environment" : "user"; await bukaKamera(); }
+};
+$("suara").onclick = e => {
+  suaraNyala = !suaraNyala; bunyiKini = null; clearInterval(jeda);
+  e.target.textContent = "Suara: " + (suaraNyala ? "on" : "off");
+};
+$("garis").onclick = e => {
+  rangkaNyala = !rangkaNyala;
+  e.target.textContent = "Rangka: " + (rangkaNyala ? "on" : "off");
+};
+</script>
+</body></html>
